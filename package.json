@@ -1,0 +1,47 @@
+{
+  "name": "sip-early-media-doctor",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript CLI to diagnose SIP early-media failures: 180 vs 183, missing PRACK (100rel), P-Early-Media gating, unrewritten 183 SDP, and forked early dialogs.",
+  "type": "module",
+  "bin": {
+    "sip-early-media-doctor": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "npm run build && node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "demo": "npm run build && for f in samples/*.sip; do node dist/cli.js $f --color; done"
+  },
+  "keywords": [
+    "sip",
+    "sdp",
+    "early-media",
+    "180",
+    "183",
+    "prack",
+    "100rel",
+    "rfc3262",
+    "rfc3960",
+    "rfc5009",
+    "p-early-media",
+    "rtpengine",
+    "kamailio",
+    "freeswitch",
+    "asterisk",
+    "voip",
+    "troubleshooting"
+  ],
+  "author": "Ahmed Elbashier",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AhmedElbashier/sip-early-media-doctor.git"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "@types/node": "^22.0.0"
+  }
+}

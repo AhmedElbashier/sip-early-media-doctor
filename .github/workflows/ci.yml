@@ -1,0 +1,20 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: node dist/cli.js samples/01-183-no-prack-timeout.sip || test $? -eq 1
+      - run: node dist/cli.js samples/03-183-private-c-line-missing-rtpengine.sip || test $? -eq 1
+      - run: node dist/cli.js samples/06-healthy-183-prack-200.sip
+      - run: cat samples/06-healthy-183-prack-200.sip | node dist/cli.js --json

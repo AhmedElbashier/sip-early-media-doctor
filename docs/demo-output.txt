@@ -1,0 +1,70 @@
+$ node dist/cli.js samples/01-183-no-prack-timeout.sip
+== 01-183-no-prack-timeout.sip  (8 SIP messages)
+Timeline
+  #1  INVITE                    CSeq 1 INVITE | SDP: m=audio 16400 RTP/AVP 8 101 | c= 198.51.100.10 (public) |
+                                a=sendrecv
+  #2  100 Trying                CSeq 1 INVITE
+  #3  183 Session Progress      CSeq 1 INVITE | To-tag fs7a01 | reliable RSeq 318276 | SDP: m=audio 24500
+                                RTP/AVP 8 101 | c= 203.0.113.20 (public) | a=sendonly
+  #4  183 Session Progress      CSeq 1 INVITE | To-tag fs7a01 | reliable RSeq 318276 | SDP: m=audio 24500
+                                RTP/AVP 8 101 | c= 203.0.113.20 (public) | a=sendonly
+  #5  183 Session Progress      CSeq 1 INVITE | To-tag fs7a01 | reliable RSeq 318276 | SDP: m=audio 24500
+                                RTP/AVP 8 101 | c= 203.0.113.20 (public) | a=sendonly
+  #6  183 Session Progress      CSeq 1 INVITE | To-tag fs7a01 | reliable RSeq 318276 | SDP: m=audio 24500
+                                RTP/AVP 8 101 | c= 203.0.113.20 (public) | a=sendonly
+  #7  500 Server Internal Error CSeq 1 INVITE | To-tag fs7a01
+  #8  ACK                       CSeq 1 ACK | To-tag fs7a01
+Findings
+  FAIL RELIABLE_1XX_NO_PRACK        Reliable 183 (Require: 100rel, RSeq 318276) has no matching PRACK. The UAS
+                                    retransmits it starting at T1 (500 ms default), doubling each time, and
+                                    after 64*T1 (32 s) SHOULD reject the INVITE with a 5xx.
+                                    > #3 183 Session Progress (INVITE): Require: 100rel; RSeq: 318276; CSeq: 1
+                                      INVITE
+                                    > seen 4 times (messages #3, #4, #5, #6): retransmissions of the
+                                      unacknowledged reliable provisional response
+                                    > no PRACK found in the trace
+                                    > #7 500 Server Internal Error (INVITE): the INVITE ends with a 5xx after
+                                      the reliable 1xx went unacknowledged
+                                    > INVITE listed 100rel in Supported/Require
+                                    RFC: RFC 3262 sections 3 and 4 (RAck = RSeq, CSeq number, CSeq method); RFC
+                                    3261 section 17.1.1.1 (T1 = 500 ms default)
+                                    fix: Make sure the caller supports 100rel (Supported: 100rel, or Require:
+                                    100rel) and sends PRACK with RAck: <RSeq> <CSeq> INVITE for every reliable
+                                    1xx.
+  INFO EARLY_SDP_SENDONLY           The 183 SDP answer is a=sendonly: backward early media only, which is normal
+                                    for announcements and ringback.
+                                    > #3 183 Session Progress (INVITE): a=sendonly
+Verdict: FAIL  (1 fail, 0 warn)
+$ echo $?
+1
+
+$ node dist/cli.js samples/03-183-private-c-line-missing-rtpengine.sip
+== 03-183-private-c-line-missing-rtpengine.sip  (7 SIP messages)
+Timeline
+  #1  INVITE                    CSeq 1 INVITE | SDP: m=audio 16400 RTP/AVP 8 101 | c= 198.51.100.10 (public) |
+                                a=sendrecv
+  #2  100 Trying                CSeq 1 INVITE
+  #3  183 Session Progress      CSeq 1 INVITE | To-tag pbx3c55 | reliable RSeq 771204 | SDP: m=audio 16384
+                                RTP/AVP 8 101 | c= 10.20.0.15 (RFC 1918 private) | a=sendrecv
+  #4  PRACK                     CSeq 2 PRACK | To-tag pbx3c55 | RAck 771204 1 INVITE
+  #5  200 OK                    CSeq 2 PRACK | To-tag pbx3c55
+  #6  200 OK                    CSeq 1 INVITE | To-tag pbx3c55 | SDP: m=audio 30012 RTP/AVP 8 101 | c=
+                                203.0.113.20 (public) | a=sendrecv
+  #7  ACK                       CSeq 1 ACK | To-tag pbx3c55
+Findings
+  FAIL EARLY_SDP_PRIVATE_C_LINE     The 183 SDP points early media at 10.20.0.15, an RFC 1918 private address
+                                    the caller cannot reach across the network. Early media is lost until the
+                                    200 OK supplies a reachable address.
+                                    > #3 183 Session Progress (INVITE): c=IN IP4 10.20.0.15 (RFC 1918 private)
+                                    > INVITE offer: c=IN IP4 198.51.100.10 (public)
+                                    > 200 OK answer: c=IN IP4 203.0.113.20 (public): the 200 OK was rewritten,
+                                      the 183 was not
+                                    RFC: RFC 3264 (offer/answer: the connection address tells where media is
+                                    sent); RFC 1918 / RFC 6598 (non-routable addresses); RFC 3960 (early media
+                                    is exchanged in the early dialog)
+                                    fix: Kamailio: call rtpengine_answer() for every reply to the INVITE that
+                                    carries SDP, including 183, not only for 200 OK. The documented
+                                    onreply_route does: if (has_body("application/sdp")) rtpengine_answer();
+Verdict: FAIL  (1 fail, 0 warn)
+$ echo $?
+1
