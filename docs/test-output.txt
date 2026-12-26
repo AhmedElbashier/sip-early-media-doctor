@@ -6,33 +6,39 @@
 > sip-early-media-doctor@0.1.0 build
 > tsc -p tsconfig.build.json
 
-✔ parser splits a multi-message trace and extracts early-media headers (2.91356ms)
-✔ parser handles CRLF, compact headers, folded headers and timestamp prefixes (0.387507ms)
-✔ parser does not mistake tag= inside the URI for the To tag (0.114115ms)
-✔ SDP parser reads media-level c=, port, profile and direction; defaults to sendrecv (0.377532ms)
-✔ address classification: RFC 1918, CGNAT, 0.0.0.0, documentation ranges (0.267227ms)
-✔ 01: reliable 183 retransmitted without PRACK, INVITE ends 500 -> RELIABLE_1XX_NO_PRACK FAIL (1.420907ms)
-✔ 01: a PRACK whose RAck does not match RSeq is reported as not matching (0.569772ms)
-✔ reliable 183 acknowledged by a matching PRACK is not flagged (0.847715ms)
-✔ a PRACK in a different early dialog (other To tag) does not acknowledge the 183 (0.559497ms)
-✔ 02: 180 Ringing with SDP -> RINGING_180_WITH_SDP WARN (0.604562ms)
-✔ 03: 183 SDP with private c=10.20.0.15 while 200 OK is rewritten -> EARLY_SDP_PRIVATE_C_LINE FAIL (0.4614ms)
-✔ CGNAT c= in early SDP is flagged like RFC 1918 (0.379485ms)
-✔ early SDP with a=inactive, a=recvonly, c=0.0.0.0 or m=audio 0 is flagged (1.123692ms)
-✔ 04: P-Early-Media: inactive, gated and no 180 -> P_EARLY_MEDIA_SUPPRESSED FAIL (200 OK sendrecv does not count) (0.421731ms)
-✔ P-Early-Media inactive followed by sendonly before answer is not flagged; with a 180 it is a WARN (1.543705ms)
-✔ 05: two To tags send 183 with SDP -> FORKED_EARLY_MEDIA WARN, winner noted (0.59537ms)
-✔ 183 with SDP followed by 180 Ringing -> RINGBACK_SOURCE_CONFLICT (0.681086ms)
-✔ 06: healthy reliable 183 + PRACK + 200 -> PASS with EARLY_MEDIA_OK (0.330663ms)
-✔ non-SIP input throws (0.331798ms)
-✔ CLI exit codes: 1 on FAIL, 0 on WARN/PASS, 64 on usage error (397.76681ms)
-✔ CLI --json and stdin (123.007669ms)
-✔ CLI text output cites RFCs and prints fix hints; --verbose prints all fixes (83.290528ms)
-ℹ tests 22
+✔ parser splits a multi-message trace and extracts early-media headers (3.941057ms)
+✔ parser handles CRLF, compact headers, folded headers and timestamp prefixes (0.407474ms)
+✔ parser does not mistake tag= inside the URI for the To tag (0.127539ms)
+✔ SDP parser reads media-level c=, port, profile and direction; defaults to sendrecv (0.448974ms)
+✔ address classification: RFC 1918, CGNAT, 0.0.0.0, documentation ranges (0.331588ms)
+✔ address classification: IPv6 ULA, link-local, loopback, unspecified, mapped IPv4, global (0.62214ms)
+✔ invalid IPv6 literals are not classified as private (0.231634ms)
+✔ SDP parser keeps IP6 in the connection line (0.177434ms)
+✔ 183 SDP with ULA c=IN IP6 fd12:3456::20 -> EARLY_SDP_PRIVATE_C_LINE FAIL (1.757729ms)
+✔ 183 SDP with global IPv6 c= stays clean (0.834499ms)
+✔ 183 SDP with IPv6 link-local, loopback, mapped private IPv4 or unspecified is flagged (2.366477ms)
+✔ 01: reliable 183 retransmitted without PRACK, INVITE ends 500 -> RELIABLE_1XX_NO_PRACK FAIL (0.508985ms)
+✔ 01: a PRACK whose RAck does not match RSeq is reported as not matching (0.432092ms)
+✔ reliable 183 acknowledged by a matching PRACK is not flagged (0.531598ms)
+✔ a PRACK in a different early dialog (other To tag) does not acknowledge the 183 (0.454934ms)
+✔ 02: 180 Ringing with SDP -> RINGING_180_WITH_SDP WARN (0.342273ms)
+✔ 03: 183 SDP with private c=10.20.0.15 while 200 OK is rewritten -> EARLY_SDP_PRIVATE_C_LINE FAIL (0.343448ms)
+✔ CGNAT c= in early SDP is flagged like RFC 1918 (0.327045ms)
+✔ early SDP with a=inactive, a=recvonly, c=0.0.0.0 or m=audio 0 is flagged (1.404554ms)
+✔ 04: P-Early-Media: inactive, gated and no 180 -> P_EARLY_MEDIA_SUPPRESSED FAIL (200 OK sendrecv does not count) (0.480604ms)
+✔ P-Early-Media inactive followed by sendonly before answer is not flagged; with a 180 it is a WARN (0.972348ms)
+✔ 05: two To tags send 183 with SDP -> FORKED_EARLY_MEDIA WARN, winner noted (0.431751ms)
+✔ 183 with SDP followed by 180 Ringing -> RINGBACK_SOURCE_CONFLICT (0.599949ms)
+✔ 06: healthy reliable 183 + PRACK + 200 -> PASS with EARLY_MEDIA_OK (0.5084ms)
+✔ non-SIP input throws (0.351981ms)
+✔ CLI exit codes: 1 on FAIL, 0 on WARN/PASS, 64 on usage error (352.163622ms)
+✔ CLI --json and stdin (107.160062ms)
+✔ CLI text output cites RFCs and prints fix hints; --verbose prints all fixes (74.404152ms)
+ℹ tests 28
 ℹ suites 0
-ℹ pass 22
+ℹ pass 28
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 738.292841
+ℹ duration_ms 659.732957

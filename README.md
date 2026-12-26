@@ -39,9 +39,9 @@ The report prints a timeline, then findings ranked FAIL, WARN, INFO, OK. Each fi
 | `RINGING_180_WITH_SDP` | 180 Ringing carries an SDP body | WARN | RFC 3960 section 3.2 |
 | `RINGBACK_SOURCE_CONFLICT` | 183 with SDP and 180 Ringing on the same Call-ID | WARN (FAIL if the early SDP cannot send) | RFC 3960 section 3.2 |
 | `P_EARLY_MEDIA_SUPPRESSED` | `P-Early-Media` with `inactive`, or `gated` without a backward direction, and no later `sendonly`/`sendrecv` before the 200 OK | FAIL (WARN if a 180 lets the caller play local ringback) | RFC 5009 section 8 |
-| `EARLY_SDP_PRIVATE_C_LINE` | early SDP `c=` is RFC 1918, CGNAT (100.64.0.0/10), loopback or link-local | FAIL | RFC 3264, RFC 1918, RFC 6598 |
+| `EARLY_SDP_PRIVATE_C_LINE` | early SDP `c=` is RFC 1918, CGNAT (100.64.0.0/10), loopback, link-local, IPv6 ULA (RFC 4193), or an IPv4-mapped private address | FAIL | RFC 3264, RFC 1918, RFC 6598, RFC 4193 |
 | `EARLY_SDP_NO_BACKWARD_MEDIA` | early SDP answer is `a=inactive` or `a=recvonly` | FAIL | RFC 3264 section 6.1 |
-| `EARLY_SDP_ZERO_CONNECTION` | early SDP `c=IN IP4 0.0.0.0` | FAIL | RFC 3264 section 8.4 |
+| `EARLY_SDP_ZERO_CONNECTION` | early SDP `c=IN IP4 0.0.0.0` or `c=IN IP6 ::` | FAIL | RFC 3264 section 8.4 |
 | `EARLY_SDP_AUDIO_REJECTED` | early SDP `m=audio 0` | FAIL | RFC 3264 section 6 |
 | `FORKED_EARLY_MEDIA` | 183 with SDP from 2+ distinct To tags on one Call-ID | WARN | RFC 3960 section 3.1 |
 | `EARLY_MEDIA_OK` | none of the above | OK | |
@@ -86,7 +86,7 @@ rtpengine_manage("replace-origin replace-session-connection");
 
 ```bash
 npm run typecheck
-npm test        # builds, then runs node:test (22 tests)
+npm test        # builds, then runs node:test (28 tests)
 python3 scripts/render_diagram.py docs/early-media-flows.png
 ```
 
