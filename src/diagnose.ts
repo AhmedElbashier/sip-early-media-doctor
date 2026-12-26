@@ -249,16 +249,19 @@ export function diagnose(text: string, input = 'trace'): Report {
       });
     }
     if (kind === 'unspecified') {
-      const ipv6Zero = !!s.connectionLine?.includes(' IP6 ') && !isIpv4Mapped(s.connection);
+      const ip6 = !!s.connectionLine?.includes(' IP6 ');
+      const mappedZero = ip6 && isIpv4Mapped(s.connection);
       add({
         severity: 'FAIL',
         code: 'EARLY_SDP_ZERO_CONNECTION',
-        message: ipv6Zero
-          ? `The ${m.statusCode} SDP has ${cLineText(s)}, the unspecified IPv6 connection address: no early media will be sent to the caller.`
+        message: ip6
+          ? `The ${m.statusCode} SDP has ${cLineText(s)}, ${mappedZero ? 'a mapped unspecified IPv4 address' : 'the unspecified IPv6 connection address'}: no early media will be sent to the caller.`
           : `The ${m.statusCode} SDP has c=IN IP4 0.0.0.0, the old hold convention: no early media will be sent to the caller.`,
-        lines: [`${ref(m)}: ${ipv6Zero ? cLineText(s) : 'c=IN IP4 0.0.0.0'}`],
-        rfc: ipv6Zero
-          ? 'RFC 3264 section 8.4 (hold: use direction attributes; the unspecified address means no media is sent)'
+        lines: [`${ref(m)}: ${ip6 ? cLineText(s) : 'c=IN IP4 0.0.0.0'}`],
+        rfc: ip6
+          ? mappedZero
+            ? 'RFC 3264 section 8.4 (hold: use direction attributes; the unspecified address means no media is sent); RFC 4291 (IPv4-mapped IPv6 addresses)'
+            : 'RFC 3264 section 8.4 (hold: use direction attributes; the unspecified address means no media is sent)'
           : 'RFC 3264 section 8.4 (hold: use direction attributes; 0.0.0.0 is the deprecated RFC 2543 convention)',
         fix: FIX.direction,
       });

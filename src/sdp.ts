@@ -73,7 +73,7 @@ export type AddrKind = 'public' | 'rfc1918' | 'cgnat' | 'unspecified' | 'loopbac
 
 function parseIpv4Octets(addr: string): [number, number, number, number] | null {
   const parts = addr.split('.');
-  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p))) return null;
+  if (parts.length !== 4 || parts.some((p) => !/^(0|[1-9]\d{0,2})$/.test(p))) return null;
   const o = parts.map(Number);
   if (o.some((n) => n > 255)) return null;
   return o as [number, number, number, number];

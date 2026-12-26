@@ -146,7 +146,7 @@ test('address classification: IPv6 ULA, link-local, loopback, unspecified, mappe
 });
 
 test('invalid IPv6 literals are not classified as private', () => {
-  for (const bad of ['gggg::1', ':::1', '1:2:3:4:5:6:7:8:9', 'fe80::1%', ':1:2:3:4:5:6:7', '12345::1', '::ffff:192.168.1.256', 'not:an:address']) {
+  for (const bad of ['gggg::1', ':::1', '1:2:3:4:5:6:7:8:9', 'fe80::1%', ':1:2:3:4:5:6:7', '12345::1', '::ffff:192.168.1.256', '::ffff:010.20.0.15', 'not:an:address']) {
     const k = classifyAddress(bad);
     assert.equal(isPrivateKind(k), false, `${bad} -> ${k}`);
     assert.notEqual(k, 'rfc4193', bad);
@@ -205,6 +205,13 @@ test('183 SDP with IPv6 link-local, loopback, mapped private IPv4 or unspecified
   assert.match(z.message, /c=IN IP6 ::/);
   assert.match(z.lines.join('\n'), /c=IN IP6 ::/);
   assert.doesNotMatch(z.message, /c=IN IP4/);
+  const mappedZero = diagnose(withC('::ffff:0.0.0.0'));
+  const mz = mappedZero.findings.find((f) => f.code === 'EARLY_SDP_ZERO_CONNECTION')!;
+  assert.ok(mz, mappedZero.findings.map((f) => f.code).join(','));
+  assert.match(mz.message, /c=IN IP6 ::ffff:0\.0\.0\.0/);
+  assert.match(mz.lines.join('\n'), /c=IN IP6 ::ffff:0\.0\.0\.0/);
+  assert.doesNotMatch(mz.message, /c=IN IP4 0\.0\.0\.0/);
+  assert.ok(!codes(withC('::ffff:010.20.0.15')).includes('EARLY_SDP_PRIVATE_C_LINE'));
 });
 
 test('01: reliable 183 retransmitted without PRACK, INVITE ends 500 -> RELIABLE_1XX_NO_PRACK FAIL', () => {
