@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseSipMessages } from '../src/sip.ts';
-import { parseAudioSdp, classifyAddress } from '../src/sdp.ts';
+import { parseAudioSdp, classifyAddress, isPrivateKind } from '../src/sdp.ts';
 import { diagnose } from '../src/diagnose.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -116,6 +116,102 @@ test('address classification: RFC 1918, CGNAT, 0.0.0.0, documentation ranges', (
   assert.equal(classifyAddress('192.0.2.5'), 'public');
   assert.equal(classifyAddress('198.51.100.10'), 'public');
   assert.equal(classifyAddress('203.0.113.20'), 'public');
+});
+
+test('address classification: IPv6 ULA, link-local, loopback, unspecified, mapped IPv4, global', () => {
+  assert.equal(classifyAddress('fd12:3456::20'), 'rfc4193');
+  assert.equal(classifyAddress('FC00::1'), 'rfc4193');
+  assert.equal(classifyAddress('fd12:3456:0:0:0:0:0:20'), 'rfc4193');
+  assert.equal(classifyAddress('fe80::1'), 'linklocal');
+  assert.equal(classifyAddress('FE80::1%eth0'), 'linklocal');
+  assert.equal(classifyAddress('febf:ffff::1'), 'linklocal');
+  assert.equal(classifyAddress('::1'), 'loopback');
+  assert.equal(classifyAddress('0:0:0:0:0:0:0:1'), 'loopback');
+  assert.equal(classifyAddress('::'), 'unspecified');
+  assert.equal(classifyAddress('0:0:0:0:0:0:0:0'), 'unspecified');
+  assert.equal(classifyAddress('::0'), 'unspecified');
+  assert.equal(classifyAddress('::ffff:192.168.1.20'), 'rfc1918');
+  assert.equal(classifyAddress('::FFFF:10.20.0.15'), 'rfc1918');
+  assert.equal(classifyAddress('0:0:0:0:0:ffff:192.168.1.20'), 'rfc1918');
+  assert.equal(classifyAddress('::ffff:127.0.0.1'), 'loopback');
+  assert.equal(classifyAddress('::ffff:0.0.0.0'), 'unspecified');
+  assert.equal(classifyAddress('::ffff:c0a8:114'), 'rfc1918');
+  assert.equal(classifyAddress('2001:db8::20'), 'ipv6');
+  assert.equal(classifyAddress('2001:DB8:0:0:0:0:0:20'), 'ipv6');
+  assert.equal(isPrivateKind(classifyAddress('fd12:3456::20')), true);
+  assert.equal(isPrivateKind(classifyAddress('fe80::1')), true);
+  assert.equal(isPrivateKind(classifyAddress('::1')), true);
+  assert.equal(isPrivateKind(classifyAddress('::ffff:192.168.1.20')), true);
+  assert.equal(isPrivateKind(classifyAddress('2001:db8::20')), false);
+});
+
+test('invalid IPv6 literals are not classified as private', () => {
+  for (const bad of ['gggg::1', ':::1', '1:2:3:4:5:6:7:8:9', 'fe80::1%', ':1:2:3:4:5:6:7', '12345::1', '::ffff:192.168.1.256', '::ffff:010.20.0.15', 'not:an:address']) {
+    const k = classifyAddress(bad);
+    assert.equal(isPrivateKind(k), false, `${bad} -> ${k}`);
+    assert.notEqual(k, 'rfc4193', bad);
+    assert.notEqual(k, 'rfc1918', bad);
+  }
+});
+
+test('SDP parser keeps IP6 in the connection line', () => {
+  const s = parseAudioSdp('v=0\nc=IN IP6 fd12:3456::20\nm=audio 5000 RTP/AVP 8\na=sendrecv')!;
+  assert.equal(s.connection, 'fd12:3456::20');
+  assert.equal(s.connectionLine, 'c=IN IP6 fd12:3456::20');
+  const s4 = parseAudioSdp('v=0\nc=IN IP4 10.20.0.15\nm=audio 5000 RTP/AVP 8')!;
+  assert.equal(s4.connectionLine, 'c=IN IP4 10.20.0.15');
+});
+
+function ipv6HealthyTrace(c183: string, cOther = '2001:db8::10'): string {
+  return sample(S.s6)
+    .replaceAll('c=IN IP4 198.51.100.10', `c=IN IP6 ${cOther}`)
+    .replaceAll('c=IN IP4 203.0.113.20', `c=IN IP6 ${c183}`)
+    .replaceAll('IN IP4 198.51.100.10', `IN IP6 ${cOther}`)
+    .replaceAll('IN IP4 203.0.113.20', `IN IP6 ${c183}`);
+}
+
+test('183 SDP with ULA c=IN IP6 fd12:3456::20 -> EARLY_SDP_PRIVATE_C_LINE FAIL', () => {
+  const t = sample(S.s6).replace(/(183[\s\S]*?)c=IN IP4 203\.0\.113\.20/, '$1c=IN IP6 fd12:3456::20');
+  const r = diagnose(t);
+  assert.equal(r.verdict, 'FAIL');
+  const f = r.findings.find((x) => x.code === 'EARLY_SDP_PRIVATE_C_LINE')!;
+  assert.ok(f, r.findings.map((x) => x.code).join(','));
+  assert.equal(f.severity, 'FAIL');
+  assert.match(f.message, /fd12:3456::20/);
+  assert.match(f.message, /RFC 4193/);
+  assert.doesNotMatch(f.message, /RFC 1918/);
+  assert.match(f.lines.join('\n'), /c=IN IP6 fd12:3456::20/);
+  assert.doesNotMatch(f.lines.join('\n'), /c=IN IP4 fd12:3456::20/);
+  assert.match(f.rfc, /RFC 4193/);
+  assert.doesNotMatch(f.rfc, /RFC 1918/);
+});
+
+test('183 SDP with global IPv6 c= stays clean', () => {
+  const r = diagnose(ipv6HealthyTrace('2001:db8::20'));
+  assert.equal(r.verdict, 'PASS');
+  assert.ok(!r.findings.some((f) => f.code === 'EARLY_SDP_PRIVATE_C_LINE'));
+  assert.ok(r.findings.some((f) => f.code === 'EARLY_MEDIA_OK'));
+});
+
+test('183 SDP with IPv6 link-local, loopback, mapped private IPv4 or unspecified is flagged', () => {
+  const base = sample(S.s6);
+  const withC = (c: string) => base.replace(/(183[\s\S]*?)c=IN IP4 203\.0\.113\.20/, `$1c=IN IP6 ${c}`);
+  assert.ok(codes(withC('fe80::1')).includes('EARLY_SDP_PRIVATE_C_LINE'));
+  assert.ok(codes(withC('::1')).includes('EARLY_SDP_PRIVATE_C_LINE'));
+  assert.ok(codes(withC('::ffff:192.168.1.20')).includes('EARLY_SDP_PRIVATE_C_LINE'));
+  const zero = diagnose(withC('::'));
+  const z = zero.findings.find((f) => f.code === 'EARLY_SDP_ZERO_CONNECTION')!;
+  assert.ok(z, codes(withC('::')).join(','));
+  assert.match(z.message, /c=IN IP6 ::/);
+  assert.match(z.lines.join('\n'), /c=IN IP6 ::/);
+  assert.doesNotMatch(z.message, /c=IN IP4/);
+  const mappedZero = diagnose(withC('::ffff:0.0.0.0'));
+  const mz = mappedZero.findings.find((f) => f.code === 'EARLY_SDP_ZERO_CONNECTION')!;
+  assert.ok(mz, mappedZero.findings.map((f) => f.code).join(','));
+  assert.match(mz.message, /c=IN IP6 ::ffff:0\.0\.0\.0/);
+  assert.match(mz.lines.join('\n'), /c=IN IP6 ::ffff:0\.0\.0\.0/);
+  assert.doesNotMatch(mz.message, /c=IN IP4 0\.0\.0\.0/);
+  assert.ok(!codes(withC('::ffff:010.20.0.15')).includes('EARLY_SDP_PRIVATE_C_LINE'));
 });
 
 test('01: reliable 183 retransmitted without PRACK, INVITE ends 500 -> RELIABLE_1XX_NO_PRACK FAIL', () => {

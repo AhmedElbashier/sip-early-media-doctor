@@ -1,5 +1,5 @@
 import { parseSipMessages, label, type SipMessage } from './sip.ts';
-import { parseAudioSdp, classifyAddress, isPrivateKind, KIND_LABEL, type AudioSdp } from './sdp.ts';
+import { parseAudioSdp, classifyAddress, isPrivateKind, isIpv4Mapped, KIND_LABEL, type AddrKind, type AudioSdp } from './sdp.ts';
 
 export type Severity = 'FAIL' | 'WARN' | 'INFO' | 'OK';
 
@@ -73,9 +73,23 @@ const isProv = (m: SipMessage) => m.statusCode !== null && m.statusCode > 100 &&
 const reliable = (m: SipMessage) => m.require.includes('100rel') && m.rseq !== null;
 const ref = (m: SipMessage) => `#${m.index} ${label(m)}`;
 
+function addrLabel(addr: string | null, k: AddrKind | null): string {
+  if (!k) return 'none';
+  if (k === 'unspecified' && addr && addr.includes(':') && !isIpv4Mapped(addr)) return 'unspecified ::';
+  return KIND_LABEL[k];
+}
+
+function cLineText(s: AudioSdp): string {
+  return s.connectionLine ?? (s.connection ? `c=IN IP4 ${s.connection}` : 'c=');
+}
+
+function reachableKind(k: AddrKind | null): boolean {
+  return k === 'public' || k === 'ipv6';
+}
+
 function sdpSummary(s: AudioSdp): string {
   const k = classifyAddress(s.connection);
-  return `${s.mediaLine} | c= ${s.connection ?? '-'} (${k ? KIND_LABEL[k] : 'none'}) | a=${s.direction}${s.directionExplicit ? '' : ' (default)'}`;
+  return `${s.mediaLine} | c= ${s.connection ?? '-'} (${addrLabel(s.connection, k)}) | a=${s.direction}${s.directionExplicit ? '' : ' (default)'}`;
 }
 
 function timelineEntry(m: SipMessage): TimelineEntry {
@@ -216,25 +230,39 @@ export function diagnose(text: string, input = 'trace'): Report {
     if (isPrivateKind(kind)) {
       const offerKind = classifyAddress(inviteSdp?.connection ?? null);
       const okKind = classifyAddress(okSdp?.connection ?? null);
-      const lines = [`${ref(m)}: c=IN IP4 ${s.connection} (${KIND_LABEL[kind!]})`];
-      if (inviteSdp) lines.push(`INVITE offer: c=IN IP4 ${inviteSdp.connection} (${offerKind ? KIND_LABEL[offerKind] : 'none'})`);
-      if (okSdp) lines.push(`200 OK answer: c=IN IP4 ${okSdp.connection} (${okKind ? KIND_LABEL[okKind] : 'none'})${okKind === 'public' ? ': the 200 OK was rewritten, the 183 was not' : ''}`);
+      const lines = [`${ref(m)}: ${cLineText(s)} (${addrLabel(s.connection, kind)})`];
+      if (inviteSdp) lines.push(`INVITE offer: ${cLineText(inviteSdp)} (${addrLabel(inviteSdp.connection, offerKind)})`);
+      if (okSdp) lines.push(`200 OK answer: ${cLineText(okSdp)} (${addrLabel(okSdp.connection, okKind)})${reachableKind(okKind) ? ': the 200 OK was rewritten, the 183 was not' : ''}`);
+      const nativeIpv6Private = !!s.connectionLine?.includes(' IP6 ') && !isIpv4Mapped(s.connection);
+      const rfcPrivate = kind === 'rfc4193'
+        ? 'RFC 3264 (offer/answer: the connection address tells where media is sent); RFC 4193 (unique local IPv6 unicast addresses); RFC 3960 (early media is exchanged in the early dialog)'
+        : nativeIpv6Private && (kind === 'loopback' || kind === 'linklocal')
+          ? 'RFC 3264 (offer/answer: the connection address tells where media is sent); RFC 4291 (IPv6 loopback and link-local addresses); RFC 3960 (early media is exchanged in the early dialog)'
+          : 'RFC 3264 (offer/answer: the connection address tells where media is sent); RFC 1918 / RFC 6598 (non-routable addresses); RFC 3960 (early media is exchanged in the early dialog)';
       add({
         severity: 'FAIL',
         code: 'EARLY_SDP_PRIVATE_C_LINE',
-        message: `The ${m.statusCode} SDP points early media at ${s.connection}, ${kind === 'rfc1918' ? 'an' : 'a'} ${KIND_LABEL[kind!]} address the caller cannot reach across the network. Early media is lost until the 200 OK supplies a reachable address.`,
+        message: `The ${m.statusCode} SDP points early media at ${s.connection}, ${kind === 'rfc1918' || kind === 'rfc4193' ? 'an' : 'a'} ${addrLabel(s.connection, kind)} address the caller cannot reach across the network. Early media is lost until the 200 OK supplies a reachable address.`,
         lines,
-        rfc: 'RFC 3264 (offer/answer: the connection address tells where media is sent); RFC 1918 / RFC 6598 (non-routable addresses); RFC 3960 (early media is exchanged in the early dialog)',
+        rfc: rfcPrivate,
         fix: FIX.privateC,
       });
     }
     if (kind === 'unspecified') {
+      const ip6 = !!s.connectionLine?.includes(' IP6 ');
+      const mappedZero = ip6 && isIpv4Mapped(s.connection);
       add({
         severity: 'FAIL',
         code: 'EARLY_SDP_ZERO_CONNECTION',
-        message: `The ${m.statusCode} SDP has c=IN IP4 0.0.0.0, the old hold convention: no early media will be sent to the caller.`,
-        lines: [`${ref(m)}: c=IN IP4 0.0.0.0`],
-        rfc: 'RFC 3264 section 8.4 (hold: use direction attributes; 0.0.0.0 is the deprecated RFC 2543 convention)',
+        message: ip6
+          ? `The ${m.statusCode} SDP has ${cLineText(s)}, ${mappedZero ? 'a mapped unspecified IPv4 address' : 'the unspecified IPv6 connection address'}: no early media will be sent to the caller.`
+          : `The ${m.statusCode} SDP has c=IN IP4 0.0.0.0, the old hold convention: no early media will be sent to the caller.`,
+        lines: [`${ref(m)}: ${ip6 ? cLineText(s) : 'c=IN IP4 0.0.0.0'}`],
+        rfc: ip6
+          ? mappedZero
+            ? 'RFC 3264 section 8.4 (hold: use direction attributes; the unspecified address means no media is sent); RFC 4291 (IPv4-mapped IPv6 addresses)'
+            : 'RFC 3264 section 8.4 (hold: use direction attributes; the unspecified address means no media is sent)'
+          : 'RFC 3264 section 8.4 (hold: use direction attributes; 0.0.0.0 is the deprecated RFC 2543 convention)',
         fix: FIX.direction,
       });
     }
